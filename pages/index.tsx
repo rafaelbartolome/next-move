@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Link, useMutation, useQuery } from "@spacefast/zero/client";
 import { Badge, Button, EmptyState, Input, Spinner } from "@spacefast/zero/kit";
 import { FITS, OPENING_STATUSES, STATUSES, STATUS_LABELS, WORKPLACE_LABELS, type Status } from "../shared/contract";
@@ -179,8 +179,45 @@ function JobRow({ job, today, trackTitle, onOpen }: { job: Job; today: string; t
   );
 }
 
-export default function OpportunitiesPage() {
+// Remount just the subscription to request a fresh snapshot while keeping the drawer and filters mounted.
+function WorkspaceSubscription({ onData }: { onData: (data: Workspace | null | undefined) => void }) {
   const data = useQuery<Workspace | null>("workspace");
+  useEffect(() => onData(data), [data, onData]);
+  return null;
+}
+
+export default function OpportunitiesPage() {
+  const [revision, setRevision] = useState(0);
+  const [data, setData] = useState<Workspace | null>();
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
+  return (
+    <>
+      <WorkspaceSubscription key={revision} onData={setData} />
+      <Opportunities data={data} refresh={refresh} />
+    </>
+  );
+}
+
+function Opportunities({ data, refresh }: { data: Workspace | null | undefined; refresh: () => void }) {
+  const previousJobs = useRef<Set<string> | null>(null);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!data) {
+      previousJobs.current = null;
+      setNotice("");
+      return;
+    }
+    const previous = previousJobs.current;
+    previousJobs.current = new Set(data.jobs.map((job) => job.id));
+    if (!previous) return;
+    const added = data.jobs.filter((job) => !previous.has(job.id));
+    if (added.length === 1) setNotice(`Position added: ${added[0].title} at ${added[0].company.name}.`);
+    if (added.length > 1) setNotice(`${added.length} positions added.`);
+  }, [data]);
   const [filters, setFilters] = useState<Filters>(restoreFilters);
   const { view, search, trackKey, fit, availability, sort } = filters;
   const [openId, setOpenId] = useState<string | null>(null);
@@ -247,6 +284,8 @@ export default function OpportunitiesPage() {
             ))}
         </div>
       ) : null}
+
+      <div role="status" class="text-sm text-ink-muted">{notice}</div>
 
       <section aria-label="Application overview" class="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="On your radar" value={count("shortlisted")} hint="Worth a closer look" highlight />
@@ -373,7 +412,7 @@ export default function OpportunitiesPage() {
         </section>
       )}
 
-      <JobDetail job={openJob} track={tracks.find((t) => t.key === openJob?.trackKey)} today={data.today} logs={data.logs} onClose={() => setOpenId(null)} />
+      <JobDetail key={openId ?? ""} onLogsChanged={refresh} job={openJob} track={tracks.find((t) => t.key === openJob?.trackKey)} today={data.today} logs={data.logs} onClose={() => setOpenId(null)} />
     </>
   );
 }

@@ -28,7 +28,7 @@ function Bullets({ items }: { items: string[] }) {
   );
 }
 
-export function JobDetail({ job, track, today, logs, onClose }: { job: Job | null; track: Track | undefined; today: string; logs: Log[]; onClose: () => void }) {
+export function JobDetail({ job, track, today, logs, onLogsChanged, onClose }: { job: Job | null; track: Track | undefined; today: string; logs: Log[]; onLogsChanged: () => void; onClose: () => void }) {
   const setStatus = useMutation<[jobId: string, status: Status], void>("setStatus");
   const saveNotes = useMutation<[jobId: string, notes: string], void>("saveNotes");
   const addLog = useMutation<[jobKey: string, date: string, log: string], void>("addLog");
@@ -42,6 +42,7 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
   const [logText, setLogText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [logBusy, setLogBusy] = useState(false);
+  const [logNotice, setLogNotice] = useState("");
   const [logError, setLogError] = useState("");
   // Closing is two steps: the drawer slides out, then onClose unmounts it.
   const [closing, setClosing] = useState(false);
@@ -103,10 +104,13 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
   async function submitLog() {
     if (!job) return;
     setLogBusy(true);
+    setLogNotice("");
     setLogError("");
     try {
       if (editingId) await setLog(editingId, logDate, logText);
       else await addLog(job.key, logDate, logText);
+      onLogsChanged();
+      setLogNotice(editingId ? "Entry updated." : "Entry added.");
       setEditingId(null);
       setLogDate(today);
       setLogText("");
@@ -119,11 +123,17 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
 
   async function removeLog(entry: Log) {
     setLogError("");
+    setLogBusy(true);
+    setLogNotice("");
     try {
       await deleteLog(entry.id);
+      onLogsChanged();
+      setLogNotice("Entry deleted.");
       if (editingId === entry.id) cancelEdit();
     } catch (cause) {
       setLogError(cause instanceof Error ? cause.message : "Couldn't delete the log entry.");
+    } finally {
+      setLogBusy(false);
     }
   }
 
@@ -256,7 +266,7 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
                     <Button size="sm" disabled={logBusy || !logText.trim()} loading={logBusy} onClick={() => void submitLog()}>
                       Save
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                    <Button size="sm" variant="ghost" disabled={logBusy} onClick={cancelEdit}>
                       Cancel
                     </Button>
                   </div>
@@ -266,8 +276,8 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
                   <div class="flex items-start justify-between gap-2">
                     <p class="text-xs font-semibold uppercase tracking-wide text-ink-muted">{formatDate(entry.date)}</p>
                     <div class="flex shrink-0 items-center gap-1">
-                      <Button size="sm" variant="ghost" aria-label="Edit log entry" icon="pencil" onClick={() => startEdit(entry)} />
-                      <Button size="sm" variant="ghost" aria-label="Delete log entry" icon="trash-2" onClick={() => void removeLog(entry)} />
+                      <Button size="sm" variant="ghost" disabled={logBusy} aria-label="Edit log entry" icon="pencil" onClick={() => startEdit(entry)} />
+                      <Button size="sm" variant="ghost" disabled={logBusy} aria-label="Delete log entry" icon="trash-2" onClick={() => void removeLog(entry)} />
                     </div>
                   </div>
                   <div class="mt-1 text-sm leading-relaxed text-ink">
@@ -299,6 +309,7 @@ export function JobDetail({ job, track, today, logs, onClose }: { job: Job | nul
           </div>
         ) : null}
 
+        <p role="status" class="text-sm text-ink-muted">{logNotice}</p>
         {logError ? (
           <div class="mt-3">
             <Alert tone="danger">{logError}</Alert>

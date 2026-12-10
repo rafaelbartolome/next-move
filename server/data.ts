@@ -457,7 +457,7 @@ export async function saveJobs(ctx: WriteCtx, ownerId: string, raw: unknown) {
       created.push(job.key);
     }
   }
-  ctx.invalidate();
+  ctx.invalidate("workspace");
   return { created, updated };
 }
 
