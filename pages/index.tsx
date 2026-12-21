@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { Link, useMutation, useQuery } from "@spacefast/zero/client";
 import { Badge, Button, EmptyState, Input, Spinner } from "@spacefast/zero/kit";
 import { FITS, OPENING_STATUSES, STATUSES, STATUS_LABELS, WORKPLACE_LABELS, type Status } from "../shared/contract";
+import { Drawer } from "../client/Drawer";
 import { JobDetail } from "../client/JobDetail";
-import type { Job, Workspace } from "../client/types";
+import type { JobSummary, OpportunityList, Job, Log, Track } from "../client/types";
 import { Chip, CompanyMark, FitBadge, NewBadge, PageHeading, Select, formatDate, isNew, needsRecheck, trackSalary } from "../client/ui";
 
 type View = "active" | "shortlisted" | "applied" | "interviewing" | "offer" | "closed_out" | "not_interested";
@@ -68,9 +69,9 @@ function saveFilters(filters: Filters): void {
 
 const FIT_RANK = { strong: 0, good: 1, stretch: 2 } as const;
 
-function sortJobs(jobs: Job[], sort: Sort): Job[] {
+function sortJobs(jobs: JobSummary[], sort: Sort): JobSummary[] {
   const copy = [...jobs];
-  const byFound = (a: Job, b: Job) => b.firstFound.localeCompare(a.firstFound);
+  const byFound = (a: JobSummary, b: JobSummary) => b.firstFound.localeCompare(a.firstFound);
   switch (sort) {
     case "found":
       return copy.sort(byFound);
@@ -105,7 +106,7 @@ function opensRow(event: MouseEvent): boolean {
   return !window.getSelection()?.toString();
 }
 
-function JobRow({ job, today, trackTitle, onOpen }: { job: Job; today: string; trackTitle: string; onOpen: () => void }) {
+function JobRow({ job, today, trackTitle, onOpen }: { job: JobSummary; today: string; trackTitle: string; onOpen: () => void }) {
   const setStatus = useMutation<[jobId: string, status: Status], void>("setStatus");
   return (
     <li
@@ -180,15 +181,39 @@ function JobRow({ job, today, trackTitle, onOpen }: { job: Job; today: string; t
 }
 
 // Remount just the subscription to request a fresh snapshot while keeping the drawer and filters mounted.
-function WorkspaceSubscription({ onData }: { onData: (data: Workspace | null | undefined) => void }) {
-  const data = useQuery<Workspace | null>("workspace");
-  useEffect(() => onData(data), [data, onData]);
+function Subscription<T>({ name, jobId, onData }: { name: string; jobId?: string; onData: (data: T | null) => void }) {
+  const data = useQuery<T | null>(name, ...(jobId ? [jobId] : []));
+  useEffect(() => {
+    if (data !== undefined) onData(data);
+  }, [data, onData]);
   return null;
+}
+
+type Detail = { job: Job; logs: Log[] };
+
+function JobDrawer({ id, today, track, revision, onClose }: {
+  id: string; today: string; track?: Track; revision: number; onClose: () => void;
+}) {
+  const [detail, setDetail] = useState<Detail | null>();
+  const [logRevision, setLogRevision] = useState(0);
+  return (
+    <>
+      <Subscription<Detail> key={`${revision}-${logRevision}`} name="jobDetail" jobId={id} onData={setDetail} />
+      {detail ? (
+        <JobDetail job={detail.job} logs={detail.logs} track={track} today={today}
+          onLogsChanged={() => setLogRevision((value) => value + 1)} onClose={onClose} />
+      ) : (
+        <Drawer open title="Opportunity" onClose={onClose}>
+          {detail === null ? "This opportunity is unavailable." : <Spinner label="Loading details" />}
+        </Drawer>
+      )}
+    </>
+  );
 }
 
 export default function OpportunitiesPage() {
   const [revision, setRevision] = useState(0);
-  const [data, setData] = useState<Workspace | null>();
+  const [data, setData] = useState<OpportunityList | null>();
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
     window.addEventListener("focus", refresh);
@@ -196,13 +221,13 @@ export default function OpportunitiesPage() {
   }, [refresh]);
   return (
     <>
-      <WorkspaceSubscription key={revision} onData={setData} />
-      <Opportunities data={data} refresh={refresh} />
+      <Subscription<OpportunityList> name="opportunities" key={revision} onData={setData} />
+      <Opportunities data={data} revision={revision} />
     </>
   );
 }
 
-function Opportunities({ data, refresh }: { data: Workspace | null | undefined; refresh: () => void }) {
+function Opportunities({ data, revision }: { data: OpportunityList | null | undefined; revision: number }) {
   const previousJobs = useRef<Set<string> | null>(null);
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -412,7 +437,10 @@ function Opportunities({ data, refresh }: { data: Workspace | null | undefined; 
         </section>
       )}
 
-      <JobDetail key={openId ?? ""} onLogsChanged={refresh} job={openJob} track={tracks.find((t) => t.key === openJob?.trackKey)} today={data.today} logs={data.logs} onClose={() => setOpenId(null)} />
+      {openJob && (
+        <JobDrawer key={openJob.id} id={openJob.id} revision={revision} today={data.today}
+          track={tracks.find((t) => t.key === openJob.trackKey)} onClose={() => setOpenId(null)} />
+      )}
     </>
   );
 }

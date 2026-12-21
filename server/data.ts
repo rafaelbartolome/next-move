@@ -243,8 +243,10 @@ async function openTracks(ctx: ReadCtx, ownerId: string) {
   return Promise.all(rows.map(async (row) => trackView(await openRow(ctx, "tracks", row))));
 }
 
-async function openLogs(ctx: ReadCtx, ownerId: string) {
-  const rows = await ownerRows<LogRow>(ctx, "logs", ownerId);
+async function openLogs(ctx: ReadCtx, ownerId: string, jobKey?: string) {
+  const rows = jobKey === undefined
+    ? await ownerRows<LogRow>(ctx, "logs", ownerId)
+    : await ctx.db.logs.withIndex("by_owner_job", (range) => range.eq("ownerId", ownerId).eq("jobKey", jobKey)).collect() as LogRow[];
   const logs = await Promise.all(
     rows.map(async (row) => logView({ ...row, log: await open(ctx, `${scopeFor("logs", ownerId, row.jobKey)}|log`, row.log) })),
   );
@@ -259,6 +261,32 @@ async function openLogs(ctx: ReadCtx, ownerId: string) {
         b.index - a.index,
     )
     .map(({ log }) => log);
+}
+
+export async function opportunities(ctx: ReadCtx, ownerId: string) {
+  const [profile, tracks, jobs] = await Promise.all([
+    ownerRows<ProfileRow>(ctx, "profiles", ownerId).then(async ([row]) =>
+      row ? { location: (await openRow(ctx, "profiles", row, ["location"])).location } : null),
+    openTracks(ctx, ownerId),
+    ownerRows<JobRow>(ctx, "jobs", ownerId).then((rows) => Promise.all(rows.map(async (row) => {
+      const job = await openRow(ctx, "jobs", row, ["fit", "status", "caveats"]);
+      return {
+        id: job.id, title: job.title, trackKey: job.trackKey,
+        company: { name: job.companyName, website: job.companyWebsite, icon: job.companyIcon ?? "", industry: job.companyIndustry },
+        applyUrl: job.applyUrl, location: job.location, workplace: job.workplace, salary: job.salary,
+        fit: job.fit, status: job.status, caveats: parseList(job.caveats).slice(0, 1), tags: parseList(job.tags),
+        firstFound: job.firstFound, lastVerified: job.lastVerified, openingStatus: job.openingStatus, updatedAt: job.updatedAt,
+      };
+    }))),
+  ]);
+  return { today: todayIso(), profile, tracks, jobs };
+}
+
+export async function jobDetail(ctx: ReadCtx, ownerId: string, jobId: string) {
+  const row = await ctx.db.jobs.get(jobId) as JobRow | null;
+  if (!row || row.ownerId !== ownerId) return null;
+  const [job, logs] = await Promise.all([openRow(ctx, "jobs", row), openLogs(ctx, ownerId, row.key)]);
+  return { job: jobView(job), logs };
 }
 
 export async function workspace(ctx: ReadCtx, ownerId: string) {
@@ -457,7 +485,7 @@ export async function saveJobs(ctx: WriteCtx, ownerId: string, raw: unknown) {
       created.push(job.key);
     }
   }
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
   return { created, updated };
 }
 
@@ -504,7 +532,7 @@ export async function addLogs(ctx: WriteCtx, ownerId: string, raw: unknown) {
   for (const [index, entry] of logs.entries()) {
     await ctx.db.logs.insert({ ownerId, jobKey: entry.jobKey, date: entry.date, log: sealed[index] });
   }
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "jobDetail");
   return { added: logs.length };
 }
 
@@ -522,21 +550,21 @@ export async function setStatus(ctx: WriteCtx, ownerId: string, jobId: string, s
   if ((await open(ctx, context, row.status)) !== status) {
     await ctx.db.jobs.update(row.id, { status: await seal(ctx, context, status), statusChangedAt: nowIso() });
   }
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
 }
 
 export async function saveNotes(ctx: WriteCtx, ownerId: string, jobId: string, notes: string) {
   if (typeof notes !== "string" || notes.length > LIMITS.notes) throw new Error(`Notes are limited to ${LIMITS.notes} characters.`);
   const row = await ownedJob(ctx, ownerId, jobId);
   await ctx.db.jobs.update(row.id, { notes: await seal(ctx, `${scopeFor("jobs", ownerId, row.key)}|notes`, notes) });
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
 }
 
 export async function setTrackActive(ctx: WriteCtx, ownerId: string, trackId: string, active: boolean) {
   const row = (await ctx.db.tracks.get(trackId)) as TrackRow | null;
   if (!row || row.ownerId !== ownerId) throw new Error("That role isn't yours.");
   await ctx.db.tracks.update(row.id, { active: Boolean(active) });
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
 }
 
 async function ownedLog(ctx: WriteCtx, ownerId: string, logId: string): Promise<LogRow> {
@@ -555,7 +583,7 @@ export async function addLog(ctx: WriteCtx, ownerId: string, jobKey: string, dat
     date: entry.date,
     log: await seal(ctx, `${scopeFor("logs", ownerId, entry.jobKey)}|log`, entry.log),
   });
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "jobDetail");
 }
 
 export async function setLog(ctx: WriteCtx, ownerId: string, logId: string, date: string, log: string) {
@@ -565,13 +593,13 @@ export async function setLog(ctx: WriteCtx, ownerId: string, logId: string, date
     date: entry.date,
     log: await seal(ctx, `${scopeFor("logs", ownerId, row.jobKey)}|log`, entry.log),
   });
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "jobDetail");
 }
 
 export async function deleteLog(ctx: WriteCtx, ownerId: string, logId: string) {
   const row = await ownedLog(ctx, ownerId, logId);
   await ctx.db.logs.delete(row.id);
-  ctx.invalidate("workspace");
+  ctx.invalidate("workspace", "jobDetail");
 }
 
 /** Every table with rows that belong to one person. Membership goes last. */

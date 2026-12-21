@@ -23,6 +23,8 @@ import {
   setLog,
   setStatus,
   workspace,
+  opportunities,
+  jobDetail,
 } from "../server/data";
 import { handleMcp } from "../server/mcp";
 import { hashSecret } from "../server/tokens";
@@ -650,6 +652,30 @@ describe("logs", () => {
     const { ctx: anaCtx, member: anaMember } = await joined(db, ANA);
     await assert.rejects(setLog(anaCtx, anaMember.ownerId, a.id, today, "hijack"), /isn't yours/);
     await assert.rejects(deleteLog(anaCtx, anaMember.ownerId, a.id), /isn't yours/);
+  });
+
+  test("opportunities omit private details and the drawer isolates logs by owner and job", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await withJob(db);
+    const { member: other } = await withJob(db, ANA);
+    const id = db.rows("jobs")[0].id;
+    await saveJobs(ctx, ownerId, [job({ key: "second", applyUrl: "https://example.com/second" })]);
+    await setStatus(ctx, ownerId, id, "applied");
+    await saveNotes(ctx, ownerId, id, "Private notes");
+    await addLog(ctx, ownerId, "acme-platform-em", today, "Interview");
+    await addLog(ctx, ownerId, "second", today, "Other job");
+    await addLog(ctx, other.ownerId, "acme-platform-em", today, "Other user");
+
+    const list = await opportunities(ctx, ownerId);
+    assert.equal(list.jobs.length, 2);
+    assert.equal("logs" in list, false);
+    const summary = list.jobs.find((item) => item.id === id)!;
+    assert.equal(summary.status, "applied");
+    for (const field of ["notes", "salaryNote", "eligibility", "fitSummary"]) assert.equal(field in summary, false);
+    const detail = await jobDetail(ctx, ownerId, id);
+    assert.equal(detail?.job.notes, "Private notes");
+    assert.deepEqual(detail?.logs.map((entry) => entry.log), ["Interview"]);
+    assert.equal(await jobDetail(ctx, other.ownerId, id), null);
   });
 
   test("the workspace lists entries newest first, by date and then creation", async () => {

@@ -69,6 +69,13 @@ export type Log = {
   updatedAt: string;
 };
 
+export type JobSummary = Pick<Job,
+  "id" | "title" | "trackKey" | "applyUrl" | "location" | "workplace" | "salary" | "fit" | "status" |
+  "caveats" | "tags" | "firstFound" | "lastVerified" | "openingStatus" | "updatedAt"
+> & { company: Pick<Job["company"], "name" | "website" | "icon" | "industry"> };
+
+export type OpportunityList = { today: string; profile: Pick<Profile, "location"> | null; tracks: Track[]; jobs: JobSummary[] };
+
 export type Workspace = { today: string; profile: Profile | null; tracks: Track[]; jobs: Job[]; logs: Log[] };
 
 export type AgentKey = {

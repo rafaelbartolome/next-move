@@ -37,6 +37,8 @@ import {
   setStatus,
   setTrackActive,
   workspace,
+  opportunities,
+  jobDetail,
   type KeyRow,
 } from "./data";
 import { handleMcp } from "./mcp";
@@ -190,11 +192,19 @@ export default capsule({
       jobKey: string(),
       date: string(),
       log: string(),
-    }).index("by_owner", ["ownerId"]),
+    }).index("by_owner", ["ownerId"]).index("by_owner_job", ["ownerId", "jobKey"]),
   },
 
   queries: {
     viewer: query(async (ctx) => viewerOf(ctx)),
+    opportunities: query(async (ctx) => {
+      const member = await memberOrNull(ctx);
+      return member ? opportunities(ctx, member.ownerId) : null;
+    }),
+    jobDetail: query(async (ctx, jobId: string) => {
+      const member = await memberOrNull(ctx);
+      return member && typeof jobId === "string" ? jobDetail(ctx, member.ownerId, jobId) : null;
+    }),
     workspace: query(async (ctx) => {
       const member = await memberOrNull(ctx);
       return member ? workspace(ctx, member.ownerId) : null;

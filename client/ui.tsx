@@ -32,11 +32,11 @@ export function trackSalary(track: Track): string {
   return `${formatMoney(track.salaryTarget, track.salaryCurrency)} ${track.salaryBasis === "base" ? "base" : "total"}`;
 }
 
-export function isNew(job: Job, today: string): boolean {
+export function isNew(job: Pick<Job, "status" | "openingStatus" | "firstFound" | "lastVerified">, today: string): boolean {
   return job.status === "shortlisted" && job.openingStatus === "open" && !!job.firstFound && job.firstFound >= addDays(today, -7);
 }
 
-export function needsRecheck(job: Job, today: string): boolean {
+export function needsRecheck(job: Pick<Job, "status" | "openingStatus" | "firstFound" | "lastVerified">, today: string): boolean {
   return job.openingStatus === "open" && !!job.lastVerified && job.lastVerified < addDays(today, -14);
 }
 
