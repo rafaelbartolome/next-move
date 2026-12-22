@@ -36,6 +36,7 @@ import {
   setLog,
   setStatus,
   setTrackActive,
+  profileAndRoles,
   workspace,
   opportunities,
   jobDetail,
@@ -204,6 +205,10 @@ export default capsule({
     jobDetail: query(async (ctx, jobId: string) => {
       const member = await memberOrNull(ctx);
       return member && typeof jobId === "string" ? jobDetail(ctx, member.ownerId, jobId) : null;
+    }),
+    profileAndRoles: query(async (ctx) => {
+      const member = await memberOrNull(ctx);
+      return member ? profileAndRoles(ctx, member.ownerId) : null;
     }),
     workspace: query(async (ctx) => {
       const member = await memberOrNull(ctx);

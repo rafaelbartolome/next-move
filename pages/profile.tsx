@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "preact/hooks";
 import { Link, useMutation, useQuery } from "@spacefast/zero/client";
 import { Button, EmptyState, Spinner, Switch } from "@spacefast/zero/kit";
 import { DeleteData } from "../client/DeleteData";
@@ -23,8 +24,37 @@ function List({ title, items, empty }: { title: string; items: string[]; empty: 
   );
 }
 
-export default function ProfilePage() {
+// Subscribe to the full workspace only for the duration of a requested download.
+function WorkspaceDownload({ onDone }: { onDone: (success: boolean) => void }) {
   const data = useQuery<Workspace | null>("workspace");
+  useEffect(() => {
+    if (data === undefined) return;
+    if (data) downloadJson(`nextmove-export-${data.today}.json`, data);
+    onDone(!!data);
+  }, [data, onDone]);
+  return null;
+}
+
+function ExportButton() {
+  const [exporting, setExporting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  function finish(success: boolean) {
+    setFailed(!success);
+    setExporting(false);
+  }
+  return (
+    <div>
+      <Button variant="outline" disabled={exporting} onClick={() => setExporting(true)}>
+        {exporting ? "Preparing export…" : "↓ Export everything"}
+      </Button>
+      {exporting && <WorkspaceDownload onDone={finish} />}
+      {failed && !exporting && <p role="alert">Could not export your data. Please try again.</p>}
+    </div>
+  );
+}
+
+export default function ProfilePage() {
+  const data = useQuery<Pick<Workspace, "profile" | "tracks"> | null>("profileAndRoles");
   const setTrackActive = useMutation<[trackId: string, active: boolean], void>("setTrackActive");
 
   if (data === undefined) {
@@ -43,11 +73,7 @@ export default function ProfilePage() {
         eyebrow="What your agent knows"
         title="Profile & roles"
         intro="Your agent writes this from your CV or LinkedIn. To change it, run the setup prompt again and tell your agent what's different."
-        actions={
-          <Button variant="outline" onClick={() => downloadJson(`nextmove-export-${data.today}.json`, data)}>
-            ↓ Export everything
-          </Button>
-        }
+        actions={<ExportButton />}
       />
 
       {!profile ? (

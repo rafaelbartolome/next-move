@@ -187,6 +187,6 @@ export async function join(ctx: WriteCtx): Promise<Member> {
     throw new Error("Next move just filled up and is invite-only now.");
   }
   await ctx.db.members.insert({ ownerId: who.ownerId, emailHash: who.emailHash, email: "", displayName: "", via: isInvited ? "invite" : "open" });
-  ctx.invalidate("viewer", "workspace", "opportunities", "jobDetail", "agentActivity");
+  ctx.invalidate("viewer", "workspace", "profileAndRoles", "opportunities", "jobDetail", "agentActivity");
   return member;
 }

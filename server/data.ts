@@ -289,6 +289,11 @@ export async function jobDetail(ctx: ReadCtx, ownerId: string, jobId: string) {
   return { job: jobView(job), logs };
 }
 
+export async function profileAndRoles(ctx: ReadCtx, ownerId: string) {
+  const [profile, tracks] = await Promise.all([openProfile(ctx, ownerId), openTracks(ctx, ownerId)]);
+  return { profile, tracks };
+}
+
 export async function workspace(ctx: ReadCtx, ownerId: string) {
   const [profile, tracks, jobs, logs] = await Promise.all([
     openProfile(ctx, ownerId),
@@ -564,7 +569,7 @@ export async function setTrackActive(ctx: WriteCtx, ownerId: string, trackId: st
   const row = (await ctx.db.tracks.get(trackId)) as TrackRow | null;
   if (!row || row.ownerId !== ownerId) throw new Error("That role isn't yours.");
   await ctx.db.tracks.update(row.id, { active: Boolean(active) });
-  ctx.invalidate("workspace", "opportunities", "jobDetail");
+  ctx.invalidate("workspace", "opportunities", "profileAndRoles");
 }
 
 async function ownedLog(ctx: WriteCtx, ownerId: string, logId: string): Promise<LogRow> {
@@ -641,12 +646,14 @@ function keyView(row: KeyRow) {
 }
 
 export async function agentActivity(ctx: ReadCtx, ownerId: string) {
-  const [keys, runs] = await Promise.all([
+  const [profiles, keys, runs] = await Promise.all([
+    ownerRows<ProfileRow>(ctx, "profiles", ownerId),
     ownerRows<KeyRow>(ctx, "agentKeys", ownerId),
     ownerRows<RunRow>(ctx, "runs", ownerId),
   ]);
   const recent = runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20);
   return {
+    hasProfile: profiles.length > 0,
     keys: keys.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(keyView),
     runs: await Promise.all(
       recent.map(async (row) => {

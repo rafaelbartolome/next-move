@@ -99,4 +99,4 @@ export type Run = {
   createdAt: string;
 };
 
-export type Activity = { keys: AgentKey[]; runs: Run[] };
+export type Activity = { hasProfile: boolean; keys: AgentKey[]; runs: Run[] };

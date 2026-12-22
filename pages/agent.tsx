@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { useMutation, useQuery } from "@spacefast/zero/client";
 import { Alert, Badge, Button, CodeBlock, Input, Spinner, TextArea } from "@spacefast/zero/kit";
 import { MCP_KEY_DAYS, onboardingPrompt, updatePrompt, type ConnectionMode } from "../shared/prompts";
-import type { Activity, AgentKey, Workspace } from "../client/types";
+import type { Activity, AgentKey } from "../client/types";
 import { PageHeading, copyText, formatDateTime } from "../client/ui";
 
 type Purpose = "onboarding" | "update";
@@ -276,18 +276,17 @@ function Runs({ activity }: { activity: Activity }) {
 }
 
 export default function AgentPage() {
-  const data = useQuery<Workspace | null>("workspace");
   const activity = useQuery<Activity | null>("agentActivity");
   const [mode, setMode] = useState<ConnectionMode>("http");
 
-  if (data === undefined || activity === undefined) {
+  if (activity === undefined) {
     return (
       <div class="flex justify-center py-24">
         <Spinner label="Loading" />
       </div>
     );
   }
-  if (!data || !activity) return null;
+  if (!activity) return null;
 
   return (
     <>
@@ -302,14 +301,14 @@ export default function AgentPage() {
         <PromptCard
           purpose="onboarding"
           mode={mode}
-          step={data.profile ? "Start over" : "Step 1"}
+          step={activity.hasProfile ? "Start over" : "Step 1"}
           title="Set up my search"
           description="Your agent asks for your CV or LinkedIn, the roles you want and your salary targets, saves a summary (never the CV itself), then runs the first search."
         />
         <PromptCard
           purpose="update"
           mode={mode}
-          step={data.profile ? "Any time" : "After setup"}
+          step={activity.hasProfile ? "Any time" : "After setup"}
           title="Update my search"
           description="Your agent rechecks listings that are getting stale and looks for new openings for every active role."
         />

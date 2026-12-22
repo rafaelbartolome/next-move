@@ -7,6 +7,9 @@ import {
   addLog,
   addLogs,
   agentContext,
+  agentActivity,
+  profileAndRoles,
+  setTrackActive,
   authenticateAgent,
   createHandoff,
   createMcpKey,
@@ -652,6 +655,31 @@ describe("logs", () => {
     const { ctx: anaCtx, member: anaMember } = await joined(db, ANA);
     await assert.rejects(setLog(anaCtx, anaMember.ownerId, a.id, today, "hijack"), /isn't yours/);
     await assert.rejects(deleteLog(anaCtx, anaMember.ownerId, a.id), /isn't yours/);
+  });
+
+  test("profile and agent views skip jobs and logs, while export includes both", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await withJob(db);
+    const { member: other } = await joined(db, ANA);
+    await saveProfile(ctx, ownerId, { headline: "EM", summary: "Leads teams.", location: "Spain" });
+    await addLog(ctx, ownerId, "acme-platform-em", today, "Interview");
+    await saveNotes(ctx, ownerId, db.rows("jobs")[0].id, "Private notes");
+    const full = await workspace(ctx, ownerId);
+    assert.equal(full.jobs[0].notes, "Private notes");
+    assert.equal(full.logs[0].log, "Interview");
+    await setTrackActive(ctx, ownerId, full.tracks[0].id, false);
+
+    const original = db.rows.bind(db);
+    db.rows = (table) => {
+      assert.ok(!["jobs", "logs"].includes(table));
+      return original(table);
+    };
+    const view = await profileAndRoles(ctx, ownerId);
+    assert.deepEqual(Object.keys(view).sort(), ["profile", "tracks"]);
+    assert.deepEqual(view.profile, full.profile);
+    assert.equal(view.tracks[0].active, false);
+    assert.deepEqual(await agentActivity(ctx, ownerId), { hasProfile: true, keys: [], runs: [] });
+    assert.equal((await agentActivity(ctx, other.ownerId)).hasProfile, false);
   });
 
   test("opportunities omit private details and the drawer isolates logs by owner and job", async () => {
