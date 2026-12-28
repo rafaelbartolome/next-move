@@ -80,21 +80,18 @@ function sortJobs(jobs: JobSummary[], sort: Sort): JobSummary[] {
     case "company":
       return copy.sort((a, b) => a.company.name.localeCompare(b.company.name));
     case "activity":
-      return copy.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return copy.sort((a, b) => b.activityAt.localeCompare(a.activityAt) || byFound(a, b));
     default:
       return copy.sort((a, b) => FIT_RANK[a.fit] - FIT_RANK[b.fit] || byFound(a, b));
   }
 }
 
-function Stat({ label, value, hint, highlight }: { label: string; value: number; hint: string; highlight?: boolean }) {
-  return (
-    <div class={highlight ? "rounded-xl border border-[#cfe3b4] bg-[#eef5e3] p-4 dark:border-[#3b5b45] dark:bg-[#1e3127]" : "rounded-xl border border-line bg-surface p-4"}>
-      <p class="text-sm text-ink-muted">{label}</p>
-      <p class="mt-2 text-3xl font-semibold tabular-nums text-ink">{value}</p>
-      <p class="mt-1 text-xs text-ink-muted">{hint}</p>
-    </div>
-  );
-}
+const OVERVIEW = [
+  { id: "shortlisted", label: "On your radar", hint: "Worth a closer look" },
+  { id: "applied", label: "Applied", hint: "The first step is taken" },
+  { id: "interviewing", label: "Interviewing", hint: "Conversations in motion" },
+  { id: "offer", label: "Offers", hint: "Something to think about" },
+] as const;
 
 /**
  * A click anywhere on a row opens it, except on the row's own controls, or when the click
@@ -228,8 +225,14 @@ export default function OpportunitiesPage() {
 }
 
 function Opportunities({ data, revision }: { data: OpportunityList | null | undefined; revision: number }) {
-  const previousJobs = useRef<Set<string> | null>(null);
   const [notice, setNotice] = useState("");
+  const backfill = useMutation<[], void>("backfillActivity");
+  const needsBackfill = data?.needsActivityBackfill;
+  useEffect(() => {
+    if (needsBackfill) void backfill().catch(() => setNotice("Could not restore past activity. Reload to try again."));
+  }, [needsBackfill]);
+
+  const previousJobs = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!data) {
       previousJobs.current = null;
@@ -289,7 +292,7 @@ function Opportunities({ data, revision }: { data: OpportunityList | null | unde
   }
   if (data === null) return null;
 
-  const count = (status: Status) => jobs.filter((job) => job.status === status).length;
+  const selectView = (view: View) => updateFilters({ view });
   const openJob = jobs.find((job) => job.id === openId) ?? null;
   const filtersActive = search || trackKey !== "all" || fit !== "all" || availability !== "all";
 
@@ -313,10 +316,23 @@ function Opportunities({ data, revision }: { data: OpportunityList | null | unde
       <div role="status" class="text-sm text-ink-muted">{notice}</div>
 
       <section aria-label="Application overview" class="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="On your radar" value={count("shortlisted")} hint="Worth a closer look" highlight />
-        <Stat label="Applied" value={count("applied")} hint="The first step is taken" />
-        <Stat label="Interviewing" value={count("interviewing")} hint="Conversations in motion" />
-        <Stat label="Offers" value={count("offer")} hint="Something to think about" />
+        {OVERVIEW.map(({ id, label, hint }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => selectView(id)}
+            class={`cursor-pointer rounded-xl border p-4 text-left hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+              view === id
+                ? "border-[#cfe3b4] bg-[#eef5e3] dark:border-[#3b5b45] dark:bg-[#1e3127]"
+                : "border-line bg-surface"
+            }`}
+          >
+            <span class="block text-sm text-ink-muted">{label}</span>
+            <span class="mt-2 block text-3xl font-semibold tabular-nums text-ink">{jobs.filter((job) => job.status === id).length}</span>
+            <span class="mt-1 block text-xs text-ink-muted">{hint}</span>
+          </button>
+        ))}
       </section>
 
       {jobs.length === 0 ? (
@@ -359,7 +375,7 @@ function Opportunities({ data, revision }: { data: OpportunityList | null | unde
                       ? "-mb-px shrink-0 border-b-2 border-[#182e2a] px-3 py-2 text-sm font-semibold text-ink dark:border-[#d8efa4]"
                       : "-mb-px shrink-0 border-b-2 border-transparent px-3 py-2 text-sm text-ink-muted hover:text-ink"
                   }
-                  onClick={() => updateFilters({ view: v.id })}
+                  onClick={() => selectView(v.id)}
                 >
                   {v.label} <span class="tabular-nums text-ink-muted">{n}</span>
                 </button>

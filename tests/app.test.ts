@@ -6,6 +6,7 @@ import { join, memberOrNull, requireMember, seatsLeft, signedInOwnerIds, viewerO
 import {
   addLog,
   addLogs,
+  backfillActivity,
   agentContext,
   agentActivity,
   profileAndRoles,
@@ -659,6 +660,65 @@ describe("logs", () => {
     await saveJobs(ctx, member.ownerId, [job()]);
     return { ctx, member };
   }
+
+  test("activity ignores research, maintenance and unchanged saves", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await withJob(db);
+    const row = db.rows("jobs")[0];
+    const key = "acme-platform-em";
+    const past = "2021-01-01T00:00:00.000Z";
+    const activity = async () => (await opportunities(ctx, ownerId)).jobs[0].activityAt;
+    assert.ok(await activity());
+    row.activityAt = past;
+    await saveJobs(ctx, ownerId, [job({ salary: "€100,000", openingStatus: "closed" })]);
+    await saveCompanyIcons(ctx, ownerId, [{ key, icon: "https://example.com/icon.png" }]);
+    await saveDescriptions(ctx, ownerId, [{ key, description: "Original", descriptionSource: "https://example.com/job" }]);
+    await setStatus(ctx, ownerId, row.id, "shortlisted");
+    await saveNotes(ctx, ownerId, row.id, "");
+    assert.equal(await activity(), past);
+
+    await setStatus(ctx, ownerId, row.id, "applied");
+    assert.equal(await activity(), row.statusChangedAt);
+    assert.ok((await activity()) > past);
+    row.activityAt = past;
+    await saveNotes(ctx, ownerId, row.id, "Interview scheduled");
+    assert.ok((await activity()) > past);
+    row.activityAt = past;
+    await addLogs(ctx, ownerId, [{ jobKey: key, date: "2020-01-01", log: "Call" }]);
+    assert.ok((await activity()) > past);
+    const logId = db.rows("logs")[0].id;
+    row.activityAt = past;
+    await setLog(ctx, ownerId, logId, "2020-01-01", "Call");
+    assert.equal(await activity(), past);
+    await setLog(ctx, ownerId, logId, "2020-01-01", "Phone interview");
+    assert.ok((await activity()) > past);
+    row.activityAt = past;
+    await deleteLog(ctx, ownerId, logId);
+    assert.ok((await activity()) > past);
+  });
+
+  test("old jobs recover creation, status and log times once per owner", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await withJob(db);
+    const other = await withJob(db, ANA);
+    await addLog(ctx, ownerId, "acme-platform-em", today, "First");
+    await addLog(other.ctx, other.member.ownerId, "acme-platform-em", today, "Other");
+    const [row, foreign] = db.rows("jobs");
+    row.activityAt = foreign.activityAt = "";
+    row.createdAt = "2020-01-01T00:00:00.000Z";
+    row.updatedAt = "2025-01-01T00:00:00.000Z";
+    db.rows("logs")[0].updatedAt = "2022-01-01T00:00:00.000Z";
+    assert.equal((await opportunities(ctx, ownerId)).jobs[0].activityAt, row.createdAt);
+    row.statusChangedAt = "2021-01-01T00:00:00.000Z";
+    assert.equal((await opportunities(ctx, ownerId)).jobs[0].activityAt, row.statusChangedAt);
+    await backfillActivity(ctx, ownerId);
+    assert.equal(row.activityAt, db.rows("logs")[0].updatedAt);
+    assert.equal(foreign.activityAt, "");
+    assert.equal((await opportunities(ctx, ownerId)).needsActivityBackfill, false);
+    const updated = row.updatedAt;
+    await backfillActivity(ctx, ownerId);
+    assert.equal(row.updatedAt, updated);
+  });
 
   test("an agent appends entries but never reads them back", async () => {
     const db = new FakeDb();

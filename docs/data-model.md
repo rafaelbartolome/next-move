@@ -213,6 +213,7 @@ This is the largest table and the one with the most mixed classification.
 | `openingStatus` | string | plain | yes | `open`, `closed`, `unknown`. |
 | `status` | string | **sealed** | yes | Application status; user-only writes. Default `shortlisted`. |
 | `notes` | string | **sealed** | no | User-only, never returned to agents. Default `""`. |
+| `activityAt` | string | plain | no | Recent activity uses the latest job creation, status change, note edit or log write (including deletion). Research updates leave this time unchanged. |
 | `statusChangedAt` | string | plain | no | ISO timestamp, set when the user changes status. |
 
 Two asymmetries are deliberate:

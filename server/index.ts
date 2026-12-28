@@ -18,6 +18,7 @@ import {
   RequestError,
   addLog,
   addLogs,
+  backfillActivity,
   agentActivity,
   agentContext,
   authenticateAgent,
@@ -151,6 +152,7 @@ export default capsule({
       status: string().default("shortlisted"),
       notes: string().default(""),
       statusChangedAt: string().default(""),
+      activityAt: string().default(""),
     }).index("by_owner", ["ownerId"]),
     // ownerId is a keyed hash of the account ID, and emails are stored only as keyed hashes
     // (see server/vault.ts). The old plaintext columns stay, always "", because dropping a
@@ -232,6 +234,9 @@ export default capsule({
   mutations: {
     join: mutation(async (ctx) => {
       await join(ctx);
+    }),
+    backfillActivity: mutation(async (ctx) => {
+      await backfillActivity(ctx, (await requireMember(ctx)).ownerId);
     }),
     setStatus: mutation(async (ctx, jobId: string, status: Status) => {
       if (!STATUSES.includes(status)) throw new Error("Unknown status.");

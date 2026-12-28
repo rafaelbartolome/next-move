@@ -60,6 +60,7 @@ export type Job = {
   status: Status;
   notes: string;
   statusChangedAt: string;
+  activityAt: string;
   updatedAt: string;
 };
 
@@ -74,10 +75,10 @@ export type Log = {
 
 export type JobSummary = Pick<Job,
   "id" | "title" | "trackKey" | "applyUrl" | "location" | "workplace" | "salary" | "fit" | "status" |
-  "caveats" | "tags" | "firstFound" | "lastVerified" | "openingStatus" | "updatedAt"
+  "caveats" | "tags" | "firstFound" | "lastVerified" | "openingStatus" | "activityAt"
 > & { company: Pick<Job["company"], "name" | "website" | "icon" | "industry"> };
 
-export type OpportunityList = { today: string; profile: Pick<Profile, "location"> | null; tracks: Track[]; jobs: JobSummary[] };
+export type OpportunityList = { needsActivityBackfill: boolean; today: string; profile: Pick<Profile, "location"> | null; tracks: Track[]; jobs: JobSummary[] };
 
 export type Workspace = { today: string; profile: Profile | null; tracks: Track[]; jobs: Job[]; logs: Log[] };
 

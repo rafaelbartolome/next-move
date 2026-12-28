@@ -93,6 +93,7 @@ export type JobRow = Row & {
   status: string;
   notes: string;
   statusChangedAt: string;
+  activityAt?: string;
 };
 
 export type KeyRow = Row & {
@@ -190,6 +191,28 @@ export function trackView(row: TrackRow) {
   };
 }
 
+// Research and maintenance also change updatedAt. Never use it to rank jobs.
+function activityAt(row: JobRow) {
+  return row.activityAt || row.statusChangedAt || row.createdAt;
+}
+
+// Existing jobs predate the activity timestamp. Recover log write times once,
+// without decrypting log text or reading logs on subsequent list loads.
+export async function backfillActivity(ctx: WriteCtx, ownerId: string) {
+  const pending = (await ownerRows<JobRow>(ctx, "jobs", ownerId)).filter((job) => !job.activityAt);
+  if (!pending.length) return;
+  const latest = new Map<string, string>();
+  for (const log of await ownerRows<LogRow>(ctx, "logs", ownerId)) {
+    if (log.updatedAt > (latest.get(log.jobKey) ?? "")) latest.set(log.jobKey, log.updatedAt);
+  }
+  for (const job of pending) {
+    const logged = latest.get(job.key) ?? "";
+    const previous = activityAt(job);
+    await ctx.db.jobs.update(job.id, { activityAt: logged > previous ? logged : previous });
+  }
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
+}
+
 export function jobView(row: JobRow, snapshot?: SnapshotRow | null) {
   if (snapshot && (snapshot.ownerId !== row.ownerId || snapshot.jobKey !== row.key)) snapshot = null;
   return {
@@ -227,6 +250,7 @@ export function jobView(row: JobRow, snapshot?: SnapshotRow | null) {
     status: row.status,
     notes: row.notes,
     statusChangedAt: row.statusChangedAt,
+    activityAt: activityAt(row),
     updatedAt: row.updatedAt,
   };
 }
@@ -273,22 +297,24 @@ async function openLogs(ctx: ReadCtx, ownerId: string, jobKey?: string) {
 }
 
 export async function opportunities(ctx: ReadCtx, ownerId: string) {
+  let needsActivityBackfill = false;
   const [profile, tracks, jobs] = await Promise.all([
     ownerRows<ProfileRow>(ctx, "profiles", ownerId).then(async ([row]) =>
       row ? { location: (await openRow(ctx, "profiles", row, ["location"])).location } : null),
     openTracks(ctx, ownerId),
     ownerRows<JobRow>(ctx, "jobs", ownerId).then((rows) => Promise.all(rows.map(async (row) => {
+      if (!row.activityAt) needsActivityBackfill = true;
       const job = await openRow(ctx, "jobs", row, ["fit", "status", "caveats"]);
       return {
         id: job.id, title: job.title, trackKey: job.trackKey,
         company: { name: job.companyName, website: job.companyWebsite, icon: job.companyIcon ?? "", industry: job.companyIndustry },
         applyUrl: job.applyUrl, location: job.location, workplace: job.workplace, salary: job.salary,
         fit: job.fit, status: job.status, caveats: parseList(job.caveats).slice(0, 1), tags: parseList(job.tags),
-        firstFound: job.firstFound, lastVerified: job.lastVerified, openingStatus: job.openingStatus, updatedAt: job.updatedAt,
+        firstFound: job.firstFound, lastVerified: job.lastVerified, openingStatus: job.openingStatus, activityAt: activityAt(job),
       };
     }))),
   ]);
-  return { today: todayIso(), profile, tracks, jobs };
+  return { today: todayIso(), profile, tracks, jobs, needsActivityBackfill };
 }
 
 export async function jobDetail(ctx: ReadCtx, ownerId: string, jobId: string) {
@@ -533,6 +559,7 @@ export async function saveJobs(ctx: WriteCtx, ownerId: string, raw: unknown) {
         status: shortlisted[index]!.status,
         notes: "",
         statusChangedAt: "",
+        activityAt: nowIso(),
       });
       created.push(job.key);
     }
@@ -575,16 +602,20 @@ export async function logRun(ctx: WriteCtx, key: KeyRow, raw: unknown) {
 export async function addLogs(ctx: WriteCtx, ownerId: string, raw: unknown) {
   const logs = validateLogs(raw, todayIso());
   const jobs = await ownerRows<JobRow>(ctx, "jobs", ownerId);
-  const jobKeys = new Set(jobs.map((job) => job.key));
+  const jobIds = new Map(jobs.map((job) => [job.key, job.id]));
   const problems = logs.flatMap((entry, index) =>
-    jobKeys.has(entry.jobKey) ? [] : [`logs[${index}].jobKey "${entry.jobKey}" isn't a tracked job`],
+    jobIds.has(entry.jobKey) ? [] : [`logs[${index}].jobKey "${entry.jobKey}" isn't a tracked job`],
   );
   if (problems.length) throw new ContractError(problems);
   const sealed = await Promise.all(logs.map((entry) => seal(ctx, `${scopeFor("logs", ownerId, entry.jobKey)}|log`, entry.log)));
   for (const [index, entry] of logs.entries()) {
     await ctx.db.logs.insert({ ownerId, jobKey: entry.jobKey, date: entry.date, log: sealed[index] });
   }
-  ctx.invalidate("workspace", "jobDetail");
+  const activityAt = nowIso();
+  for (const key of new Set(logs.map((entry) => entry.jobKey))) {
+    await ctx.db.jobs.update(jobIds.get(key)!, { activityAt });
+  }
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
   return { added: logs.length };
 }
 
@@ -600,9 +631,11 @@ export async function setStatus(ctx: WriteCtx, ownerId: string, jobId: string, s
   const row = await ownedJob(ctx, ownerId, jobId);
   const context = `${scopeFor("jobs", ownerId, row.key)}|status`;
   if ((await open(ctx, context, row.status)) !== status) {
+    const changedAt = nowIso();
     await ctx.db.jobs.update(row.id, {
       status: await seal(ctx, context, status),
-      statusChangedAt: nowIso(),
+      statusChangedAt: changedAt,
+      activityAt: changedAt,
       ...(status === "position_closed" ? { openingStatus: "closed" } : {}),
     });
   }
@@ -612,7 +645,9 @@ export async function setStatus(ctx: WriteCtx, ownerId: string, jobId: string, s
 export async function saveNotes(ctx: WriteCtx, ownerId: string, jobId: string, notes: string) {
   if (typeof notes !== "string" || notes.length > LIMITS.notes) throw new Error(`Notes are limited to ${LIMITS.notes} characters.`);
   const row = await ownedJob(ctx, ownerId, jobId);
-  await ctx.db.jobs.update(row.id, { notes: await seal(ctx, `${scopeFor("jobs", ownerId, row.key)}|notes`, notes) });
+  const context = `${scopeFor("jobs", ownerId, row.key)}|notes`;
+  if ((await open(ctx, context, row.notes)) === notes) return;
+  await ctx.db.jobs.update(row.id, { notes: await seal(ctx, context, notes), activityAt: nowIso() });
   ctx.invalidate("workspace", "opportunities", "jobDetail");
 }
 
@@ -630,32 +665,29 @@ async function ownedLog(ctx: WriteCtx, ownerId: string, logId: string): Promise<
 }
 
 export async function addLog(ctx: WriteCtx, ownerId: string, jobKey: string, date: string, log: string) {
-  const [entry] = validateLogs([{ jobKey, date, log }], todayIso());
+  await addLogs(ctx, ownerId, [{ jobKey, date, log }]);
+}
+
+async function logChanged(ctx: WriteCtx, ownerId: string, jobKey: string) {
   const jobs = await ownerRows<JobRow>(ctx, "jobs", ownerId);
-  if (!jobs.some((job) => job.key === entry.jobKey)) throw new Error("That job isn't in your tracker.");
-  await ctx.db.logs.insert({
-    ownerId,
-    jobKey: entry.jobKey,
-    date: entry.date,
-    log: await seal(ctx, `${scopeFor("logs", ownerId, entry.jobKey)}|log`, entry.log),
-  });
-  ctx.invalidate("workspace", "jobDetail");
+  const job = jobs.find((item) => item.key === jobKey);
+  if (job) await ctx.db.jobs.update(job.id, { activityAt: nowIso() });
+  ctx.invalidate("workspace", "opportunities", "jobDetail");
 }
 
 export async function setLog(ctx: WriteCtx, ownerId: string, logId: string, date: string, log: string) {
   const row = await ownedLog(ctx, ownerId, logId);
   const [entry] = validateLogs([{ jobKey: row.jobKey, date, log }], todayIso());
-  await ctx.db.logs.update(row.id, {
-    date: entry.date,
-    log: await seal(ctx, `${scopeFor("logs", ownerId, row.jobKey)}|log`, entry.log),
-  });
-  ctx.invalidate("workspace", "jobDetail");
+  const context = `${scopeFor("logs", ownerId, row.jobKey)}|log`;
+  if (row.date === entry.date && (await open(ctx, context, row.log)) === entry.log) return;
+  await ctx.db.logs.update(row.id, { date: entry.date, log: await seal(ctx, context, entry.log) });
+  await logChanged(ctx, ownerId, row.jobKey);
 }
 
 export async function deleteLog(ctx: WriteCtx, ownerId: string, logId: string) {
   const row = await ownedLog(ctx, ownerId, logId);
   await ctx.db.logs.delete(row.id);
-  ctx.invalidate("workspace", "jobDetail");
+  await logChanged(ctx, ownerId, row.jobKey);
 }
 
 /** Every table with rows that belong to one person. Membership goes last. */
