@@ -28,6 +28,7 @@ export const LIMITS = {
   jobsPerSave: 25,
   jobsPerUser: 1000,
   tracksPerUser: 12,
+  description: 30000,
   notes: 20000,
   listItems: 12,
   log: 20000,
@@ -285,7 +286,7 @@ export function validateTracks(raw: unknown): TrackInput[] {
 }
 
 function readSnapshot(r: Reader, item: Record<string, unknown>, label: string): SnapshotInput {
-  const description = r.text(item, "description", label + ".description", { required: true, max: 20000 });
+  const description = r.text(item, "description", label + ".description", { required: true, max: LIMITS.description });
   const descriptionSource = r.https(item, "descriptionSource", label + ".descriptionSource");
   if (!descriptionSource) r.problems.push(label + ".descriptionSource is required");
   return { description, descriptionSource };

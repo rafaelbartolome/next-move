@@ -44,7 +44,7 @@ Role fields: key (lowercase with dashes, e.g. "engineering-manager"), title, sen
 
 export const JOB_FIELDS = `## Job fields
 Use plain text except for description.
-- When adding a position, include description (full original public job text in Markdown, up to 20000 characters, preserving headings and lists) and descriptionSource (the HTTPS posting URL). Exclude navigation, forms, tracking, personal details and your own analysis. Omit both if unavailable. Never save a closure notice, partial text or a summary as the original.
+- When adding a position, include description (full original public job text in Markdown, up to 30000 characters, preserving headings and lists) and descriptionSource (the HTTPS posting URL). Exclude navigation, forms, tracking, personal details and your own analysis. Omit both if unavailable. Never save a closure notice, partial text or a summary as the original.
 - For existing jobs with hasDescription false, use save_descriptions with descriptions containing key, description and descriptionSource. The server dates the first snapshot and never replaces it.
 - key, trackKey (the key of one of my roles), title
 - company: { name, website, icon, summary, industry, remoteModel, remoteSummary }. icon is the absolute https URL of the icon the company's homepage declares: its apple-touch-icon if it has one, otherwise its largest <link rel="icon">. Leave it out if you can't find one; don't guess a path.

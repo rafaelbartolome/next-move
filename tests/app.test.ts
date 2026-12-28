@@ -307,7 +307,7 @@ describe("agent writes", () => {
     const db = new FakeDb();
     const { ctx, member: { ownerId } } = await joined(db);
     const { member: other } = await joined(db, ANA);
-    const snapshot = { description: "## Requirements\n- Swift", descriptionSource: "https://example.com/role" };
+    const snapshot = { description: "## Requirements\n- Swift".repeat(950), descriptionSource: "https://example.com/role" };
     await saveTracks(ctx, ownerId, TRACKS);
     await saveJobs(ctx, ownerId, [job(snapshot)]);
     const { id, key } = db.rows("jobs")[0];

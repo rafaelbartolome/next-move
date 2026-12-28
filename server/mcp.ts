@@ -52,7 +52,7 @@ const TRACK_SCHEMA = {
 };
 
 const SNAPSHOT_FIELDS = {
-  description: str("Full original public posting in Markdown, up to 20000 characters. Omit if unavailable."),
+  description: str("Full original public posting in Markdown, up to 30000 characters. Omit if unavailable."),
   descriptionSource: str("HTTPS posting URL, required with description"),
 };
 
