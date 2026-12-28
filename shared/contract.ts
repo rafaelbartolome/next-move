@@ -9,6 +9,7 @@ export const STATUSES = [
   "rejected",
   "offer",
   "withdrawn",
+  "position_closed",
   "not_interested",
 ] as const;
 export const FITS = ["strong", "good", "stretch"] as const;
@@ -18,6 +19,11 @@ export const OPENING_STATUSES = ["open", "closed", "unknown"] as const;
 export const SALARY_BASES = ["base", "total"] as const;
 
 export type Status = (typeof STATUSES)[number];
+
+export function isClosedOut(status: Status): boolean {
+  return status === "rejected" || status === "withdrawn" || status === "position_closed";
+}
+
 export type Fit = (typeof FITS)[number];
 export type Eligibility = (typeof ELIGIBILITY)[number];
 export type Workplace = (typeof WORKPLACES)[number];
@@ -441,6 +447,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   rejected: "Rejected",
   offer: "Offer",
   withdrawn: "Withdrawn",
+  position_closed: "Position closed",
   not_interested: "Not interested",
 };
 

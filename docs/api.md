@@ -370,7 +370,7 @@ returns a 500 and nothing in that request commits.
 
 | Field | Allowed values |
 | --- | --- |
-| `status` | `shortlisted`, `applied`, `interviewing`, `rejected`, `offer`, `withdrawn`, `not_interested` |
+| `status` | `shortlisted`, `applied`, `interviewing`, `rejected`, `offer`, `withdrawn`, `position_closed`, `not_interested` |
 | `fit` | `strong`, `good`, `stretch` |
 | `eligibility` | `confirmed`, `likely`, `confirm` |
 | `workplace` | `remote_first`, `remote_role`, `hybrid`, `onsite` |

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Link, useMutation, useQuery } from "@spacefast/zero/client";
 import { Badge, Button, EmptyState, Input, Spinner } from "@spacefast/zero/kit";
-import { FITS, OPENING_STATUSES, STATUSES, STATUS_LABELS, WORKPLACE_LABELS, type Status } from "../shared/contract";
+import { isClosedOut, FITS, OPENING_STATUSES, STATUSES, STATUS_LABELS, WORKPLACE_LABELS, type Status } from "../shared/contract";
 import { Drawer } from "../client/Drawer";
 import { JobDetail } from "../client/JobDetail";
 import type { JobSummary, OpportunityList, Job, Log, Track } from "../client/types";
@@ -14,12 +14,12 @@ const SORTS = ["fit", "found", "verified", "company", "activity"] as const;
 type Sort = (typeof SORTS)[number];
 
 const VIEWS: { id: View; label: string; matches: (status: Status) => boolean }[] = [
-  { id: "active", label: "In play", matches: (s) => !["rejected", "withdrawn", "not_interested"].includes(s) },
+  { id: "active", label: "In play", matches: (s) => !isClosedOut(s) && s !== "not_interested" },
   { id: "shortlisted", label: "Shortlisted", matches: (s) => s === "shortlisted" },
   { id: "applied", label: "Applied", matches: (s) => s === "applied" },
   { id: "interviewing", label: "Interviewing", matches: (s) => s === "interviewing" },
   { id: "offer", label: "Offers", matches: (s) => s === "offer" },
-  { id: "closed_out", label: "Closed out", matches: (s) => s === "rejected" || s === "withdrawn" },
+  { id: "closed_out", label: "Closed out", matches: isClosedOut },
   { id: "not_interested", label: "Not interested", matches: (s) => s === "not_interested" },
 ];
 

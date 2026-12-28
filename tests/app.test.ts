@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, test } from "node:test";
-import { canonicalUrl, isHttpUrl, isIsoDate, validateJobs } from "../shared/contract";
+import { isClosedOut, canonicalUrl, isHttpUrl, isIsoDate, validateJobs } from "../shared/contract";
 import { join, memberOrNull, requireMember, seatsLeft, signedInOwnerIds, viewerOf } from "../server/access";
 import {
   addLog,
@@ -301,6 +301,25 @@ describe("agent writes", () => {
       saveJobs(ctx, key.ownerId, [job({ key: "acme-em-dupe", applyUrl: "https://JOBS.acme.example/em-platform/?utm_source=hn" })]),
       /already tracked as "acme-platform-em"/,
     );
+  });
+
+  test("Position closed archives a listing without recording rejection or withdrawal", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await joined(db);
+    await saveTracks(ctx, ownerId, TRACKS);
+    await saveJobs(ctx, ownerId, [job()]);
+    const { id } = db.rows("jobs")[0];
+    await saveNotes(ctx, ownerId, id, "Keep this");
+    await setStatus(ctx, ownerId, id, "position_closed");
+    const [closed] = (await opportunities(ctx, ownerId)).jobs;
+    assert.equal(closed.status, "position_closed");
+    assert.equal(closed.openingStatus, "closed");
+    assert.ok(isClosedOut("position_closed"));
+    assert.ok(!isClosedOut("shortlisted"));
+    assert.ok(!isClosedOut("applied"));
+    assert.equal((await jobDetail(ctx, ownerId, id))?.job.notes, "Keep this");
+    await saveJobs(ctx, ownerId, [job()]);
+    assert.equal((await agentContext(ctx, ownerId)).jobs[0].applicationStatus, "position_closed");
   });
 
   test("snapshots are write-once, scoped to the owner and only returned in details and exports", async () => {

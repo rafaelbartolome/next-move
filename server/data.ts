@@ -600,7 +600,11 @@ export async function setStatus(ctx: WriteCtx, ownerId: string, jobId: string, s
   const row = await ownedJob(ctx, ownerId, jobId);
   const context = `${scopeFor("jobs", ownerId, row.key)}|status`;
   if ((await open(ctx, context, row.status)) !== status) {
-    await ctx.db.jobs.update(row.id, { status: await seal(ctx, context, status), statusChangedAt: nowIso() });
+    await ctx.db.jobs.update(row.id, {
+      status: await seal(ctx, context, status),
+      statusChangedAt: nowIso(),
+      ...(status === "position_closed" ? { openingStatus: "closed" } : {}),
+    });
   }
   ctx.invalidate("workspace", "opportunities", "jobDetail");
 }

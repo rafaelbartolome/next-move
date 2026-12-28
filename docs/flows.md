@@ -290,7 +290,9 @@ sequenceDiagram
 ```
 
 Only the person can change `status` and `notes`. The status dropdown offers all seven values
-(`shortlisted`, `applied`, `interviewing`, `rejected`, `offer`, `withdrawn`, `not_interested`).
+(`shortlisted`, `applied`, `interviewing`, `rejected`, `offer`, `withdrawn`, `position_closed`, `not_interested`).
+Selecting Position closed moves the role to Closed out and marks the listing closed.
+A listing closing on the employer site does not automatically change an application in progress.
 The "not interested" shortcut sets that status without deleting the row, and the agent guide
 tells agents never to re-add a role the person marked `not_interested`.
 
