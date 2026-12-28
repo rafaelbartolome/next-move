@@ -28,6 +28,7 @@ import {
   logRun,
   redeemHandoff,
   revokeKey,
+  saveDescriptions,
   saveCompanyIcons,
   saveJobs,
   saveNotes,
@@ -110,7 +111,15 @@ export default capsule({
       searchNotes: string(),
       active: boolean().default(true),
     }).index("by_owner", ["ownerId"]),
+    descriptions: table({
+      ownerId: string(),
+      jobKey: string(),
+      description: string(),
+      descriptionSource: string(),
+      descriptionCapturedAt: string(),
+    }).index("by_owner", ["ownerId"]),
     jobs: table({
+      descriptionId: string().default(""),
       ownerId: string(),
       key: string(),
       trackKey: string(),
@@ -280,6 +289,9 @@ export default capsule({
     ),
     jobs: endpoint({ method: "POST", path: "/api/agent/jobs" }, (ctx, req) =>
       asAgent(ctx, req, async (key) => saveJobs(ctx, key.ownerId, (await readBody(req)).jobs)),
+    ),
+    descriptions: endpoint({ method: "POST", path: "/api/agent/descriptions" }, (ctx, req) =>
+      asAgent(ctx, req, async (key) => saveDescriptions(ctx, key.ownerId, (await readBody(req)).descriptions)),
     ),
     icons: endpoint({ method: "POST", path: "/api/agent/icons" }, (ctx, req) =>
       asAgent(ctx, req, async (key) => saveCompanyIcons(ctx, key.ownerId, (await readBody(req)).icons)),

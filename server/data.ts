@@ -8,6 +8,8 @@ import {
   ContractError,
   LIMITS,
   canonicalUrl,
+  type SnapshotInput,
+  validateDescriptions,
   validateIcons,
   validateJobs,
   validateLogs,
@@ -56,7 +58,10 @@ export type TrackRow = Row & {
   active: boolean;
 };
 
+type SnapshotRow = Row & SnapshotInput & { ownerId: string; jobKey: string; descriptionCapturedAt: string };
+
 export type JobRow = Row & {
+  descriptionId?: string;
   ownerId: string;
   key: string;
   trackKey: string;
@@ -185,7 +190,8 @@ export function trackView(row: TrackRow) {
   };
 }
 
-export function jobView(row: JobRow) {
+export function jobView(row: JobRow, snapshot?: SnapshotRow | null) {
+  if (snapshot && (snapshot.ownerId !== row.ownerId || snapshot.jobKey !== row.key)) snapshot = null;
   return {
     id: row.id,
     key: row.key,
@@ -205,6 +211,9 @@ export function jobView(row: JobRow) {
     eligibility: row.eligibility,
     workplace: row.workplace,
     salary: row.salary,
+    description: snapshot?.description ?? "",
+    descriptionSource: snapshot?.descriptionSource ?? "",
+    descriptionCapturedAt: snapshot?.descriptionCapturedAt ?? "",
     salaryNote: row.salaryNote,
     fit: row.fit,
     fitSummary: row.fitSummary,
@@ -285,8 +294,12 @@ export async function opportunities(ctx: ReadCtx, ownerId: string) {
 export async function jobDetail(ctx: ReadCtx, ownerId: string, jobId: string) {
   const row = await ctx.db.jobs.get(jobId) as JobRow | null;
   if (!row || row.ownerId !== ownerId) return null;
-  const [job, logs] = await Promise.all([openRow(ctx, "jobs", row), openLogs(ctx, ownerId, row.key)]);
-  return { job: jobView(job), logs };
+  const [job, logs, snapshot] = await Promise.all([
+    openRow(ctx, "jobs", row),
+    openLogs(ctx, ownerId, row.key),
+    row.descriptionId ? ctx.db.descriptions.get(row.descriptionId) as Promise<SnapshotRow | null> : null,
+  ]);
+  return { job: jobView(job, snapshot), logs };
 }
 
 export async function profileAndRoles(ctx: ReadCtx, ownerId: string) {
@@ -295,12 +308,16 @@ export async function profileAndRoles(ctx: ReadCtx, ownerId: string) {
 }
 
 export async function workspace(ctx: ReadCtx, ownerId: string) {
-  const [profile, tracks, jobs, logs] = await Promise.all([
+  const [profile, tracks, rows, logs, snapshots] = await Promise.all([
     openProfile(ctx, ownerId),
     openTracks(ctx, ownerId),
-    Promise.all((await ownerRows<JobRow>(ctx, "jobs", ownerId)).map(async (row) => jobView(await openRow(ctx, "jobs", row)))),
+    ownerRows<JobRow>(ctx, "jobs", ownerId),
     openLogs(ctx, ownerId),
+    ownerRows<SnapshotRow>(ctx, "descriptions", ownerId),
   ]);
+  const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot]));
+  const jobs = await Promise.all(rows.map(async (row) =>
+    jobView(await openRow(ctx, "jobs", row), byId.get(row.descriptionId ?? ""))));
   return { today: todayIso(), profile, tracks, jobs, logs };
 }
 
@@ -325,6 +342,7 @@ export async function agentContext(ctx: ReadCtx, ownerId: string) {
       title: job.title,
       company: job.companyName,
       companyWebsite: job.companyWebsite,
+      hasDescription: !!job.descriptionId,
       companyIcon: job.companyIcon ?? "",
       applyUrl: job.applyUrl,
       location: job.location,
@@ -398,6 +416,32 @@ export async function saveTracks(ctx: WriteCtx, ownerId: string, raw: unknown) {
   }
   ctx.invalidate();
   return { created, updated };
+}
+
+// Keep long posting text out of every routine scan of the jobs table.
+async function insertSnapshot(ctx: WriteCtx, ownerId: string, jobKey: string, snapshot: SnapshotInput) {
+  const row = await ctx.db.descriptions.insert({ ownerId, jobKey, ...snapshot, descriptionCapturedAt: todayIso() });
+  return { descriptionId: row.id };
+}
+
+export async function saveDescriptions(ctx: WriteCtx, ownerId: string, raw: unknown) {
+  const entries = validateDescriptions(raw);
+  const byKey = new Map((await ownerRows<JobRow>(ctx, "jobs", ownerId)).map((row) => [row.key, row]));
+  const missing = entries.filter(({ key }) => !byKey.has(key));
+  if (missing.length) throw new ContractError(missing.map(({ key }) => "Unknown tracked job: " + key));
+  const updated: string[] = [];
+  const skipped: string[] = [];
+  for (const { key, snapshot } of entries) {
+    const row = byKey.get(key)!;
+    if (row.descriptionId) {
+      skipped.push(key);
+      continue;
+    }
+    await ctx.db.jobs.update(row.id, await insertSnapshot(ctx, ownerId, key, snapshot));
+    updated.push(key);
+  }
+  if (updated.length) ctx.invalidate("workspace", "jobDetail");
+  return { updated, skipped };
 }
 
 /** Research fields: the posting stays plain; the agent's judgment of the user is sealed. */
@@ -474,14 +518,17 @@ export async function saveJobs(ctx: WriteCtx, ownerId: string, raw: unknown) {
   const updated: string[] = [];
   for (const [index, job] of jobs.entries()) {
     const row = byKey.get(job.key);
+    const snapshot = job.snapshot && !row?.descriptionId
+      ? await insertSnapshot(ctx, ownerId, job.key, job.snapshot) : {};
     if (row) {
-      await ctx.db.jobs.update(row.id, { ...research[index], firstFound: row.firstFound || job.firstFound || today });
+      await ctx.db.jobs.update(row.id, { ...research[index], ...snapshot, firstFound: row.firstFound || job.firstFound || today });
       updated.push(job.key);
     } else {
       await ctx.db.jobs.insert({
         ownerId,
         key: job.key,
         ...research[index],
+        ...snapshot,
         firstFound: job.firstFound || today,
         status: shortlisted[index]!.status,
         notes: "",
@@ -608,7 +655,7 @@ export async function deleteLog(ctx: WriteCtx, ownerId: string, logId: string) {
 }
 
 /** Every table with rows that belong to one person. Membership goes last. */
-const OWNED_TABLES = ["jobs", "tracks", "profiles", "runs", "agentKeys", "handoffs", "members", "logs"] as const;
+const OWNED_TABLES = ["jobs", "tracks", "profiles", "runs", "agentKeys", "handoffs", "members", "logs", "descriptions"] as const;
 
 /**
  * "Delete my data". Removes every row stored under any of the owner's IDs (see

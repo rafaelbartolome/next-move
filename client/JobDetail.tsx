@@ -248,6 +248,17 @@ export function JobDetail({ job, track, today, logs, onLogsChanged, onClose }: {
         </div>
       ) : null}
 
+      {job.description && (
+        <details class="mt-5 text-sm">
+          <summary class="cursor-pointer font-semibold">Original job description</summary>
+          <p class="my-2 text-xs text-ink-muted">
+            Saved {formatDate(job.descriptionCapturedAt)} ·{" "}
+            <a class="underline" href={job.descriptionSource} target="_blank" rel="noopener noreferrer">Original posting ↗</a>
+          </p>
+          <Markdown text={job.description} isPosting />
+        </details>
+      )}
+
       <Section title="Log">
         {jobLogs.length ? (
           <ul class="space-y-3">

@@ -450,3 +450,11 @@ underlying rows are all retained until account deletion or manual operator clean
 
 Continue with [flows.md](flows.md) for how these rows move through the system, or
 [security.md](security.md) for why the classification matters.
+
+## Original job descriptions
+
+The optional jobs.descriptionId points to a row in descriptions, indexed by ownerId.
+The row stores jobKey, public Markdown text, its HTTPS source and the server capture date.
+Only the drawer and full export return the snapshot. Agent context exposes hasDescription.
+Agents supply the text with save_jobs or fill gaps with save_descriptions (POST /api/agent/descriptions).
+The first capture wins. Account deletion removes the snapshots.

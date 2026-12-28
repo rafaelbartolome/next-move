@@ -12,7 +12,7 @@ import {
   WORKPLACES,
 } from "../shared/contract";
 import { agentGuide } from "../shared/prompts";
-import { addLogs, agentContext, authenticateAgent, logRun, saveCompanyIcons, saveJobs, saveProfile, saveTracks, type KeyRow } from "./data";
+import { addLogs, agentContext, authenticateAgent, logRun, saveDescriptions, saveCompanyIcons, saveJobs, saveProfile, saveTracks, type KeyRow } from "./data";
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
@@ -51,12 +51,18 @@ const TRACK_SCHEMA = {
   required: ["key", "title"],
 };
 
+const SNAPSHOT_FIELDS = {
+  description: str("Full original public posting in Markdown, up to 20000 characters. Omit if unavailable."),
+  descriptionSource: str("HTTPS posting URL, required with description"),
+};
+
 const JOB_SCHEMA = {
   type: "object",
   properties: {
     key: str("Stable lowercase-dashed key; reuse the existing key for a known opening"),
     trackKey: str("Key of the user's role this opening belongs to"),
     title: str("Actual role title"),
+    ...SNAPSHOT_FIELDS,
     company: {
       type: "object",
       properties: {
@@ -154,6 +160,26 @@ const TOOLS = [
     annotations: UPSERT,
   },
   {
+    name: "save_descriptions",
+    title: "Archive job descriptions",
+    description: "Save missing original descriptions for tracked jobs. Existing snapshots are skipped.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        descriptions: {
+          type: "array", minItems: 1, maxItems: LIMITS.jobsPerSave,
+          items: {
+            type: "object",
+            properties: { key: str("Tracked job key"), ...SNAPSHOT_FIELDS },
+            required: ["key", "description", "descriptionSource"],
+          },
+        },
+      },
+      required: ["descriptions"],
+    },
+    annotations: UPSERT,
+  },
+  {
     name: "save_company_icons",
     title: "Save company icons",
     description:
@@ -243,6 +269,8 @@ async function callTool(ctx: ServerContext, key: KeyRow, name: string, args: Rec
       return toolResult(await saveTracks(ctx, key.ownerId, args.tracks));
     case "save_jobs":
       return toolResult(await saveJobs(ctx, key.ownerId, args.jobs));
+    case "save_descriptions":
+      return toolResult(await saveDescriptions(ctx, key.ownerId, args.descriptions));
     case "save_company_icons":
       return toolResult(await saveCompanyIcons(ctx, key.ownerId, args.icons));
     case "log_run":

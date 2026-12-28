@@ -17,6 +17,7 @@ import {
   deleteLog,
   logRun,
   redeemHandoff,
+  saveDescriptions,
   saveCompanyIcons,
   revokeKey,
   saveJobs,
@@ -302,6 +303,30 @@ describe("agent writes", () => {
     );
   });
 
+  test("snapshots are write-once, scoped to the owner and only returned in details and exports", async () => {
+    const db = new FakeDb();
+    const { ctx, member: { ownerId } } = await joined(db);
+    const { member: other } = await joined(db, ANA);
+    const snapshot = { description: "## Requirements\n- Swift", descriptionSource: "https://example.com/role" };
+    await saveTracks(ctx, ownerId, TRACKS);
+    await saveJobs(ctx, ownerId, [job(snapshot)]);
+    const { id, key } = db.rows("jobs")[0];
+    await saveJobs(ctx, ownerId, [job({ ...snapshot, description: "Closed", openingStatus: "closed" })]);
+    await saveJobs(ctx, ownerId, [job()]);
+    assert.deepEqual(await saveDescriptions(ctx, ownerId, [{ key, ...snapshot }]), { updated: [], skipped: [key] });
+    await assert.rejects(saveDescriptions(ctx, other.ownerId, [{ key, ...snapshot }]), /Unknown tracked/);
+    const detail = await jobDetail(ctx, ownerId, id);
+    assert.equal(detail?.job.description, snapshot.description);
+    assert.equal(detail?.job.descriptionCapturedAt, today);
+    assert.equal(detail?.job.descriptionSource, snapshot.descriptionSource);
+    assert.equal((await workspace(ctx, ownerId)).jobs[0].description, snapshot.description);
+    assert.equal((await agentContext(ctx, ownerId)).jobs[0].hasDescription, true);
+    assert.equal("description" in (await agentContext(ctx, ownerId)).jobs[0], false);
+    assert.equal("description" in (await opportunities(ctx, ownerId)).jobs[0], false);
+    await deleteAccount(ctx, [ownerId]);
+    assert.equal(db.rows("descriptions").length, 0);
+  });
+
   test("icons for tracked jobs change nothing else, and only reach the agent's own jobs", async () => {
     const will = await connect(db, WILL);
     const ana = await connect(db, ANA);
@@ -380,7 +405,7 @@ describe("delete my data", () => {
     await createHandoff(ctx, (await memberOrNull(ctx))!, "update");
 
     const deleted = await deleteAccount(ctx, await signedInOwnerIds(ctx));
-    assert.deepEqual(deleted, { jobs: 1, tracks: 2, profiles: 1, runs: 1, agentKeys: 1, handoffs: 2, members: 1, logs: 0 });
+    assert.deepEqual(deleted, { jobs: 1, tracks: 2, profiles: 1, runs: 1, agentKeys: 1, handoffs: 2, members: 1, logs: 0, descriptions: 0 });
     for (const [table, rows] of db.tables) {
       assert.ok(rows.every((row) => row.ownerId !== will.key.ownerId), `${table} keeps nothing of Will's`);
     }
@@ -425,7 +450,7 @@ describe("MCP endpoint", () => {
     const tools = await rpc(apiKey, { jsonrpc: "2.0", id: 3, method: "tools/list" });
     assert.deepEqual(
       tools.body.result.tools.map((t: any) => t.name),
-      ["get_instructions", "get_context", "save_profile", "save_tracks", "save_jobs", "save_company_icons", "log_run", "add_logs"],
+      ["get_instructions", "get_context", "save_profile", "save_tracks", "save_jobs", "save_descriptions", "save_company_icons", "log_run", "add_logs"],
     );
   });
 
@@ -442,6 +467,12 @@ describe("MCP endpoint", () => {
     const context = await call("get_context", {});
     assert.equal(context.body.result.structuredContent.jobs.length, 1);
     assert.match((await call("get_instructions", {})).body.result.content[0].text, /Research rules/);
+    const entry = { key: "acme-platform-em", description: "## Team", descriptionSource: "https://example.com/role" };
+    const badBatch = await call("save_descriptions", { descriptions: [entry, { ...entry, key: "unknown" }] });
+    assert.equal(badBatch.body.result.isError, true);
+    assert.equal(db.rows("descriptions").length, 0);
+    const saved = await call("save_descriptions", { descriptions: [entry] });
+    assert.deepEqual(saved.body.result.structuredContent, { updated: [entry.key], skipped: [] });
     const icons = await call("save_company_icons", { icons: [{ key: "acme-platform-em", icon: "https://acme.example/icon.png" }] });
     assert.deepEqual(icons.body.result.structuredContent, { updated: ["acme-platform-em"] });
     assert.equal((await call("save_company_icons", { icons: [{ key: "nope", icon: "" }] })).body.result.isError, true);

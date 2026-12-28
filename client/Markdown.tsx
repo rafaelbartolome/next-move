@@ -5,9 +5,8 @@ import MarkdownIt from "markdown-it";
 // `breaks` treats a single newline as a line break.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
-function renderMarkdown(text: string): string {
-  return md.render(text);
-}
+// Avoid loading remote tracking images from job descriptions.
+const posting = new MarkdownIt({ html: false, breaks: true }).disable("image");
 
 // Tailwind's preflight strips the browser's default list bullets and heading sizes, so
 // injected markdown needs its own scoped styles. Everything is scoped under `.nm-md`;
@@ -32,11 +31,11 @@ const STYLES = `
 .nm-md hr { border: 0; border-top: 1px solid rgba(127, 127, 127, 0.3); margin: 1em 0; }
 `;
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, isPosting = false }: { text: string; isPosting?: boolean }) {
   return (
     <div>
       <style>{STYLES}</style>
-      <div class="nm-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
+      <div class="nm-md" dangerouslySetInnerHTML={{ __html: (isPosting ? posting : md).render(text) }} />
     </div>
   );
 }

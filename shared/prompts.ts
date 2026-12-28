@@ -19,7 +19,7 @@ export const MCP_KEY_DAYS = 90;
 function connectSection({ origin, mode, code, expiresAt }: PromptOptions): string {
   if (mode === "mcp") {
     return `## Connect
-Use the Next move MCP tools: get_context, save_profile, save_tracks, save_jobs, save_company_icons, add_logs and log_run. If they aren't available, stop and tell me to connect the Next move MCP server first.`;
+Use the Next move MCP tools: get_context, save_profile, save_tracks, save_jobs, save_descriptions, save_company_icons, add_logs and log_run. If they aren't available, stop and tell me to connect the Next move MCP server first.`;
   }
   return `## Connect
 1. Exchange my one-time code for an API key. Do this once:
@@ -33,6 +33,7 @@ Use the Next move MCP tools: get_context, save_profile, save_tracks, save_jobs, 
    PUT  ${origin}/api/agent/profile    body {"profile": {...}}
    POST ${origin}/api/agent/tracks     body {"tracks": [...]}
    POST ${origin}/api/agent/jobs       body {"jobs": [...]}, at most 25 per call
+   POST ${origin}/api/agent/descriptions body {"descriptions": [{"key":"...", "description":"...", "descriptionSource":"https://..."}]}
    POST ${origin}/api/agent/icons      body {"icons": [{"key": "...", "icon": "https://..."}]}, changes only the company icon
    POST ${origin}/api/agent/runs       body {"summary": "...", "added": 0, "updated": 0, "closed": 0}
    A 400 response lists every problem. Fix them all and resend the whole batch; nothing in a rejected batch is saved.`;
@@ -42,7 +43,9 @@ export const PROFILE_FIELDS = `Profile fields: headline, summary (my experience 
 Role fields: key (lowercase with dashes, e.g. "engineering-manager"), title, seniority, salaryTarget (a number, or null for no target), salaryCurrency (e.g. "EUR"), salaryBasis ("base" or "total"), searchNotes (titles and scope to look for), active (true).`;
 
 export const JOB_FIELDS = `## Job fields
-All text is plain text, not Markdown or HTML.
+Use plain text except for description.
+- When adding a position, include description (full original public job text in Markdown, up to 20000 characters, preserving headings and lists) and descriptionSource (the HTTPS posting URL). Exclude navigation, forms, tracking, personal details and your own analysis. Omit both if unavailable. Never save a closure notice, partial text or a summary as the original.
+- For existing jobs with hasDescription false, use save_descriptions with descriptions containing key, description and descriptionSource. The server dates the first snapshot and never replaces it.
 - key, trackKey (the key of one of my roles), title
 - company: { name, website, icon, summary, industry, remoteModel, remoteSummary }. icon is the absolute https URL of the icon the company's homepage declares: its apple-touch-icon if it has one, otherwise its largest <link rel="icon">. Leave it out if you can't find one; don't guess a path.
 - applyUrl: the employer's own posting, absolute https URL, tracking parameters removed

@@ -57,7 +57,10 @@ export type TrackInput = {
   active: boolean;
 };
 
+export type SnapshotInput = { description: string; descriptionSource: string };
+
 export type JobInput = {
+  snapshot?: SnapshotInput;
   key: string;
   trackKey: string;
   title: string;
@@ -281,6 +284,31 @@ export function validateTracks(raw: unknown): TrackInput[] {
   return tracks;
 }
 
+function readSnapshot(r: Reader, item: Record<string, unknown>, label: string): SnapshotInput {
+  const description = r.text(item, "description", label + ".description", { required: true, max: 20000 });
+  const descriptionSource = r.https(item, "descriptionSource", label + ".descriptionSource");
+  if (!descriptionSource) r.problems.push(label + ".descriptionSource is required");
+  return { description, descriptionSource };
+}
+
+export function validateDescriptions(raw: unknown) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > LIMITS.jobsPerSave) {
+    throw new ContractError(["Provide 1 to " + LIMITS.jobsPerSave + " descriptions"]);
+  }
+  const r = new Reader();
+  const keys = new Set<string>();
+  const entries = raw.map((item, index) => {
+    const label = "descriptions[" + index + "]";
+    if (!isObject(item)) throw new ContractError([label + " must be an object"]);
+    const key = r.text(item, "key", label + ".key", { required: true, max: 100 });
+    if (keys.has(key)) r.problems.push(label + ".key repeats " + key);
+    keys.add(key);
+    return { key, snapshot: readSnapshot(r, item, label) };
+  });
+  if (r.problems.length) throw new ContractError(r.problems);
+  return entries;
+}
+
 export function validateJobs(raw: unknown, today: string): JobInput[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new ContractError(["jobs must be a non-empty array"]);
   if (raw.length > LIMITS.jobsPerSave) {
@@ -302,6 +330,8 @@ export function validateJobs(raw: unknown, today: string): JobInput[] {
     const list = { maxItems: LIMITS.listItems, maxLength: 300 };
     return {
       key,
+      snapshot: item.description === undefined && item.descriptionSource === undefined
+        ? undefined : readSnapshot(r, item, label),
       trackKey: r.text(item, "trackKey", `${label}.trackKey`, { max: 60, required: true }),
       title: r.text(item, "title", `${label}.title`, { max: 200, required: true }),
       company: {

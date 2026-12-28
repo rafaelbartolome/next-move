@@ -44,6 +44,9 @@ export type Job = {
   eligibility: Eligibility;
   workplace: Workplace;
   salary: string;
+  description: string;
+  descriptionCapturedAt: string;
+  descriptionSource: string;
   salaryNote: string;
   fit: Fit;
   fitSummary: string;
